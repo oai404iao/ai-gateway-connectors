@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 ai-gateway-connector-sdk.workspace = true
 bytes = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 uuid = "1"
 base64.workspace = true
 chrono.workspace = true
