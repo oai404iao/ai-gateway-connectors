@@ -15,9 +15,10 @@ Use the toolchain in `rust-toolchain.toml` with rustfmt and Clippy, and the SDK 
 | `settings.rs`, `identity.rs` | Settings, credential-scoped installation IDs and request context |
 | `request_policy.rs`, `request-allowlists.json` | Provider field and header filtering; privacy substitutions |
 
-Run the local checks without provider credentials:
+Run the local checks without provider credentials (`make check`):
 
 ```sh
+python3 scripts/check-docs.py
 cargo fmt --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
