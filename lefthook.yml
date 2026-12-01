@@ -1,0 +1,11 @@
+pre-commit:
+  parallel: true
+  commands:
+    whitespace:
+      run: git diff --cached --check
+    docs:
+      glob: "*.md"
+      run: python3 scripts/check-docs.py
+    rustfmt:
+      glob: "*.rs"
+      run: cargo fmt --check
