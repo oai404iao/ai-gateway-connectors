@@ -1,0 +1,7 @@
+# Copy to `.cargo/config.toml` (gitignored) when co-developing against a local
+# `ai_gateway` checkout to temporarily override the pinned SDK Git revision.
+# Remove or disable `.cargo/config.toml` before running release packaging or
+# committing lockfile changes.
+
+[patch."https://github.com/oai404iao/ai_gateway"]
+ai-gateway-connector-sdk = { path = "../ai_gateway/crates/connector-sdk" }

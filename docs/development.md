@@ -27,6 +27,10 @@ python3 scripts/test-release-package.py
 
 For a native development archive, run `./scripts/verify-release.sh VERSION --development` with the workspace version. It includes the checks above, builds the locked release target and selects the cdylib reported by Cargo. The archive is written under `development-package/` in the configured Cargo target directory with `source_revision: "uncommitted"`.
 
+## Local SDK co-development
+
+When iterating on `ai-gateway-connector-sdk` in a sibling `../ai_gateway` checkout, copy [.cargo/config.toml.example](../.cargo/config.toml.example) to `.cargo/config.toml` (gitignored) instead of editing `Cargo.toml` directly. Remove `.cargo/config.toml` before committing `Cargo.lock` or running release packaging.
+
 ## Archive contents
 
 Each `.tar.gz` contains the `.so`, exported `manifest.json`, `build-info.json`, per-file `SHA256SUMS`, documentation, project license and third-party notices and licenses. `build-info.json` identifies the target, ABI, connector version, glibc baseline, library digest, source and SDK. A companion `.sha256` covers the archive. Native verification loads the library and calls its operation descriptors; only run it on trusted artifacts.
