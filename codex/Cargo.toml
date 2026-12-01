@@ -19,3 +19,6 @@ http.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 url.workspace = true
+
+[lints]
+workspace = true
