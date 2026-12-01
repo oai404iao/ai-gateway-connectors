@@ -10,7 +10,7 @@ rust-version = "1.97.1"
 
 [workspace.dependencies]
 ai-gateway-connector-sdk = { git = "https://github.com/oai404iao/ai_gateway", rev = "87892257453a11be128afa4f5ba863c93e9453f2" }
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
 http = "1"
 serde = { version = "1", features = ["derive"] }
