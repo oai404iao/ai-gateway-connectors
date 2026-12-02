@@ -5,6 +5,8 @@ For the current source contract, see [Codex compatibility](docs/codex.md).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-02
+
 ### Fixed
 
 - Reject OAuth refresh responses that provide no nonempty token while continuing to accept valid partial updates.
