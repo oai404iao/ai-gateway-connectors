@@ -398,7 +398,11 @@ fn field_disposition_for_policy(
         if rule.accepted_values.as_ref().is_some_and(|accepted| {
             value.is_none_or(|value| !accepted.iter().any(|candidate| candidate == value))
         }) {
-            return Err(RequestPolicyError::UnsupportedBodyValue);
+            return match policy.unknown {
+                UnknownAction::Allow => Ok(FieldDisposition::Allow),
+                UnknownAction::Ignore => Ok(FieldDisposition::Ignore),
+                UnknownAction::Reject => Err(RequestPolicyError::UnsupportedBodyValue),
+            };
         }
         return Ok(FieldDisposition::Ignore);
     }
@@ -817,17 +821,23 @@ mod tests {
         let value: Value = serde_json::from_slice(&applied.body).unwrap();
         assert_eq!(value, json!({"model":"gpt-image-2","prompt":"x"}));
 
-        let error = apply_json_body_policy(
+        let applied = apply_json_body_policy(
             RequestInterface::ImagesGeneration,
-            Bytes::from_static(br#"{"model":"gpt-image-2","prompt":"x","output_format":"jpeg"}"#),
+            Bytes::from_static(
+                br#"{"model":"gpt-image-2","prompt":"x","output_format":"jpeg","future_flag":true}"#,
+            ),
         )
-        .unwrap_err();
-        assert_eq!(error.code(), "codex_request_body_field_value_unsupported");
+        .unwrap();
+        let value: Value = serde_json::from_slice(&applied.body).unwrap();
+        assert_eq!(
+            value,
+            json!({"model":"gpt-image-2","prompt":"x","output_format":"jpeg","future_flag":true})
+        );
 
         let applied = apply_json_body_policy(
             RequestInterface::ResponsesHttp,
             Bytes::from_static(
-                br#"{"model":"gpt-5-codex","input":[],"max_output_tokens":1,"stream":true,"store":true}"#,
+                br#"{"model":"gpt-5-codex","input":[],"max_output_tokens":1,"stream":true,"store":true,"service_tier":"flex","prompt_cache_options":{"ttl":"24h"},"previous_response_id":"resp_1","future_field":true}"#,
             ),
         )
         .unwrap();
@@ -835,23 +845,44 @@ mod tests {
         assert!(value.get("max_output_tokens").is_none());
         assert_eq!(value["stream"], true);
         assert_eq!(value["store"], false);
+        assert_eq!(value["service_tier"], "flex");
+        assert_eq!(value["prompt_cache_options"], json!({"ttl": "24h"}));
+        assert_eq!(value["previous_response_id"], "resp_1");
+        assert_eq!(value["future_field"], true);
 
-        let error = apply_json_body_policy(
-            RequestInterface::ResponsesHttp,
+        let applied = apply_json_body_policy(
+            RequestInterface::ResponsesWebSocket,
             Bytes::from_static(
-                br#"{"model":"gpt-5-codex","input":[],"stream":true,"previous_response_id":"resp_1"}"#,
+                br#"{"model":"gpt-5-codex","input":[],"prompt_cache_options":null,"future_ws_option":{"mode":"fast"}}"#,
             ),
         )
-        .unwrap_err();
-        assert_eq!(error.code(), "codex_request_body_field_value_unsupported");
+        .unwrap();
+        let value: Value = serde_json::from_slice(&applied.body).unwrap();
+        assert!(value.get("prompt_cache_options").is_none());
+        assert_eq!(value["stream"], true);
+        assert_eq!(value["store"], false);
+        assert_eq!(value["type"], "response.create");
+        assert_eq!(value["future_ws_option"], json!({"mode": "fast"}));
 
-        let error = apply_json_body_policy(
-            RequestInterface::ResponsesHttp,
-            Bytes::from_static(
-                br#"{"model":"gpt-5-codex","input":[],"stream":true,"future_field":true}"#,
-            ),
-        )
-        .unwrap_err();
-        assert_eq!(error.code(), "codex_request_body_field_unsupported");
+        for rejected in ["input_fidelity", "mask", "output_compression"] {
+            let error =
+                check_image_edit_fields(&[json!({"name": rejected, "value": "x"})]).unwrap_err();
+            assert_eq!(error.code, "codex_request_body_field_unsupported");
+        }
+        assert!(
+            check_image_edit_fields(&[json!({"name": "future_edit_field", "value": "x"})]).is_ok()
+        );
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-codex-routing-hint",
+            HeaderValue::from_static("model=client;tier=priority"),
+        );
+        headers.insert("x-unknown-header", HeaderValue::from_static("drop-me"));
+        headers.insert("traceparent", HeaderValue::from_static("keep-me"));
+        let filtered = filter_codex_headers(RequestInterface::ResponsesHttp, &headers).unwrap();
+        assert!(filtered.get("x-codex-routing-hint").is_none());
+        assert!(filtered.get("x-unknown-header").is_none());
+        assert_eq!(filtered.get("traceparent").unwrap(), "keep-me");
     }
 }

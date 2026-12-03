@@ -18,7 +18,7 @@ These are connector operation IDs for gateway routing, not additional HTTP endpo
 | `images_generation` | `non_stream` | JSON generation request |
 | `images_edit` | `non_stream` | Gateway captures client multipart data and streams the plugin's JSON/base64 edit format |
 
-Responses HTTP and WebSocket strip caller-supplied `x-codex-routing-hint`; the gateway can generate the hint from the final wire model and tier. Both accept `prompt_cache_options` with exactly `{"ttl":"30m"}` or `{"ttl":"12h"}`; `null` is omitted.
+Responses HTTP and WebSocket strip caller-supplied `x-codex-routing-hint`; the gateway can generate the hint from the final wire model and tier. Outbound JSON body validation passes through unknown fields and unrecognized values while keeping explicit overrides, ignored fields (such as `null` `prompt_cache_options` and sampling parameters), and explicit rejections intact.
 
 ### Image restrictions
 
