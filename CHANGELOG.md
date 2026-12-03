@@ -5,6 +5,12 @@ For the current source contract, see [Codex compatibility](docs/codex.md).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-03
+
+### Changed
+
+- Relax outbound JSON body validation to passthrough for unknown fields while preserving fingerprint normalization and explicit rejections.
+
 ## [0.2.2] - 2026-12-02
 
 ### Fixed
