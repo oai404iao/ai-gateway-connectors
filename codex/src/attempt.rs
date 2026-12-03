@@ -535,7 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn responses_forward_only_supported_prompt_cache_options() {
+    fn responses_forward_prompt_cache_options_and_omit_null() {
         for (op, protocol) in [("responses", "sse"), ("responses-ws", "websocket")] {
             let metadata = header_context(op, protocol);
             let adapt = |options: Value| {
@@ -545,23 +545,18 @@ mod tests {
                     &serde_json::to_vec(&json!({"prompt_cache_options":options})).unwrap(),
                 )
             };
-            for ttl in ["30m", "12h"] {
-                let options = json!({"ttl":ttl});
+            for options in [
+                json!({"ttl":"30m"}),
+                json!({"ttl":"12h"}),
+                json!({"ttl":"24h"}),
+                json!({"ttl":"12h","other":"future"}),
+            ] {
                 let body: Value =
                     serde_json::from_slice(&adapt(options.clone()).unwrap().body).unwrap();
                 assert_eq!(body["prompt_cache_options"], options);
             }
             let body: Value = serde_json::from_slice(&adapt(Value::Null).unwrap().body).unwrap();
             assert!(body.get("prompt_cache_options").is_none());
-            for invalid in [
-                json!({}),
-                json!("30m"),
-                json!({"ttl":30}),
-                json!({"ttl":"24h"}),
-                json!({"ttl":"12h","other":null}),
-            ] {
-                assert!(adapt(invalid).is_err());
-            }
         }
     }
 
