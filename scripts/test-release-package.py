@@ -53,6 +53,9 @@ class GlibcBaselineTests(unittest.TestCase):
                 "attempt.image_edit_plan", "attempt.image_part_plan",
                 "endpoints", "authorize_url", "parse_callback", "parse_identity", "parse_expiration",
                 "exchange_plan", "exchange_parse", "refresh_plan", "refresh_parse",
+                "oauth.endpoints/v1", "oauth.authorize_url/v1", "oauth.parse_callback/v1",
+                "oauth.exchange_plan/v1", "oauth.exchange_parse/v1", "oauth.refresh_plan/v1",
+                "oauth.refresh_parse/v1",
                 "models_plan", "models_parse", "quota_plan", "quota_parse",
                 "quota_reset_plan", "quota_reset_parse",
             ],
@@ -84,6 +87,8 @@ class GlibcBaselineTests(unittest.TestCase):
             },
             "protocols": [{"protocol": "sse", "response": "passthrough"}],
             "usage": {"parser": "general", "format": "open_ai_responses"},
+            "auth_mode": "host_oauth",
+            "context_headers": ["session-id", "thread-id", "x-codex-window-id"],
         }
         for operation, protocol in PACKAGE.OPERATION_PROTOCOLS.items():
             valid = copy.deepcopy(descriptor)
@@ -91,6 +96,8 @@ class GlibcBaselineTests(unittest.TestCase):
             PACKAGE.verify_attempt_descriptor(operation, valid)
         invalid_values = [
             {**descriptor, "extra": 1},
+            {**descriptor, "auth_mode": "channel_standard"},
+            {**descriptor, "context_headers": []},
             {**descriptor, "usage": None},
             {**descriptor, "usage": {"parser": "plugin", "format": "open_ai_responses"}},
             {**descriptor, "usage": {"parser": "general", "format": "open_ai_images"}},

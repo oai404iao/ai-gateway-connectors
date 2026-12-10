@@ -18,7 +18,7 @@ These are connector operation IDs for gateway routing, not additional HTTP endpo
 | `images_generation` | `non_stream` | JSON generation request |
 | `images_edit` | `non_stream` | Gateway captures client multipart data and streams the plugin's JSON/base64 edit format |
 
-Responses HTTP and WebSocket strip caller-supplied `x-codex-routing-hint`; the gateway can generate the hint from the final wire model and tier. Outbound JSON body validation passes through unknown fields and unrecognized values while keeping explicit overrides, ignored fields (such as `null` `prompt_cache_options` and sampling parameters), and explicit rejections intact.
+For Responses HTTP and WebSocket, `attempt.headers` strips caller-supplied `x-codex-routing-hint` and generates the hint from the final wire `model` and `service_tier` passed by the gateway. Outbound JSON body validation passes through unknown fields and unrecognized values while keeping explicit overrides, ignored fields (such as `null` `prompt_cache_options` and sampling parameters), and explicit rejections intact.
 
 ### Image restrictions
 
@@ -29,10 +29,12 @@ Responses HTTP and WebSocket strip caller-supplied `x-codex-routing-hint`; the g
 
 ### Operation descriptors and usage
 
-`attempt.describe/v1` takes an operation and returns its capability flags, supported transport, response mode, and usage descriptor. All Codex operations return provider responses unchanged and declare `{"parser":"general","format":"open_ai_responses"}` for usage. The gateway parses the actual upstream counters; the connector does not estimate missing usage or set prices.
+`attempt.describe/v1` takes an operation and returns its capability flags, supported transport, response mode, and usage descriptor. All Codex operations declare `auth_mode: host_oauth` and select `session-id`, `thread-id`, and `x-codex-window-id` for the request context, subject to gateway header policy. They return provider responses unchanged and declare `{"parser":"general","format":"open_ai_responses"}` for usage. The gateway parses the actual upstream counters.
 
 ## OAuth, models, and quotas
 
-`endpoints` provides the issuer and Responses base URL. `authorize_url` constructs the PKCE S256 authorization URL; the redirect used for authorization and token exchange is `http://localhost:1455/auth/callback`. `parse_callback` checks the loopback scheme, host, port and path, and extracts a nonempty code and state. Complete authorization through the gateway using that callback. Restart an unfinished flow if the plugin generation changes.
+`oauth.endpoints/v1` provides the issuer and Responses base URL. `oauth.authorize_url/v1` constructs the PKCE S256 authorization URL. Authorization and token exchange use `http://localhost:1455/auth/callback` as the redirect. `oauth.parse_callback/v1` checks the loopback scheme, host, port and path, and extracts a nonempty code and state. Complete authorization through the gateway using that callback. Restart an unfinished flow if the plugin generation changes.
+
+`oauth.exchange_plan/v1` and `oauth.refresh_plan/v1` build token requests. `oauth.exchange_parse/v1` and `oauth.refresh_parse/v1` parse the gateway's token responses. The connector also exports the seven legacy command names without the `oauth.` prefix and `/v1` suffix.
 
 The connector plans token exchange, refresh, model discovery, quota reads and reset-credit consumption; the gateway executes the plans. A refresh may update a subset of tokens but must return at least one nonempty token. Permanent refresh failures require reauthorization. A failed backend request is not by itself a reason to replace credentials. Quota-window observations are account data, not billable request usage.

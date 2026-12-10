@@ -120,7 +120,9 @@ pub fn dispatch(command: &str, m: Value, body: &[u8]) -> Result<PluginOutput, Pl
             output.metadata = json!({
                 "capabilities": interface.capabilities(),
                 "protocols":[{"protocol":interface.protocol(),"response":"passthrough"}],
-                "usage":{"parser":"general","format":"open_ai_responses"}
+                "usage":{"parser":"general","format":"open_ai_responses"},
+                "auth_mode":"host_oauth",
+                "context_headers":["session-id","thread-id","x-codex-window-id"]
             });
         }
         "attempt.image_edit_plan" => {
@@ -251,6 +253,9 @@ fn headers(m: &Value) -> Result<Value, PluginCallError> {
     }
     match interface {
         RequestInterface::ResponsesHttp | RequestInterface::ResponsesWebSocket => {
+            if let Some(hint) = response_routing_hint(m, &filtered) {
+                set.insert("x-codex-routing-hint".into(), Value::String(hint));
+            }
             if interface == RequestInterface::ResponsesWebSocket {
                 remove.extend([
                     "accept",
@@ -286,6 +291,27 @@ fn headers(m: &Value) -> Result<Value, PluginCallError> {
             .map_err(|_| error("invalid_credentials"))?;
     }
     Ok(json!({"set":set, "remove":remove}))
+}
+
+fn response_routing_hint(metadata: &Value, headers: &http::HeaderMap) -> Option<String> {
+    fn valid_component(value: &str) -> bool {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_graphic() && !matches!(b, b';' | b'='))
+    }
+
+    let model = metadata["model"]
+        .as_str()
+        .filter(|value| valid_component(value))?;
+    let tier = if !metadata["service_tier"].is_null() {
+        metadata["service_tier"].as_str()?
+    } else if let Some(value) = headers.get("openai-service-tier") {
+        value.to_str().ok()?.trim()
+    } else {
+        return Some(format!("model={model}"));
+    };
+    valid_component(tier).then(|| format!("model={model};tier={tier}"))
 }
 
 fn image_edit_plan(m: &Value) -> Result<Value, PluginCallError> {
@@ -395,6 +421,11 @@ mod tests {
             assert_eq!(
                 descriptor.metadata["usage"],
                 json!({"parser":"general","format":"open_ai_responses"})
+            );
+            assert_eq!(descriptor.metadata["auth_mode"], "host_oauth");
+            assert_eq!(
+                descriptor.metadata["context_headers"],
+                json!(["session-id", "thread-id", "x-codex-window-id"])
             );
             assert!(
                 serde_json::to_vec(&descriptor.metadata).unwrap().len()
@@ -519,18 +550,33 @@ mod tests {
     }
 
     #[test]
-    fn caller_routing_hint_is_not_forwarded() {
+    fn response_routing_hint_uses_only_unambiguous_wire_values() {
         for (op, protocol) in [("responses", "sse"), ("responses-ws", "websocket")] {
             let mut m = header_context(op, protocol);
             m["headers"]["x-codex-routing-hint"] = json!("model=client;tier=priority");
-            let plan = headers(&m).unwrap();
-            assert!(
-                plan["remove"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&json!("x-codex-routing-hint"))
-            );
-            assert!(plan["set"].get("x-codex-routing-hint").is_none());
+            for (model, tier, expected) in [
+                (json!(null), json!(null), None),
+                (json!("wire"), json!(null), Some("model=wire")),
+                (
+                    json!("wire"),
+                    json!("priority"),
+                    Some("model=wire;tier=priority"),
+                ),
+                (json!("wire;tier=priority"), json!(null), None),
+                (json!("wire"), json!("x\r\ny"), None),
+                (json!("wire"), json!(123), None),
+            ] {
+                m["model"] = model;
+                m["service_tier"] = tier;
+                let plan = headers(&m).unwrap();
+                assert!(
+                    plan["remove"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!("x-codex-routing-hint"))
+                );
+                assert_eq!(plan["set"]["x-codex-routing-hint"].as_str(), expected);
+            }
         }
     }
 
