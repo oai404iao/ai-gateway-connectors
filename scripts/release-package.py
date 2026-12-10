@@ -161,8 +161,14 @@ def inspect_attempt_descriptor(descriptor, operation):
 
 
 def verify_attempt_descriptor(operation, value):
-    if not isinstance(value, dict) or set(value) != {"capabilities", "protocols", "usage"}:
+    if not isinstance(value, dict) or set(value) != {
+        "capabilities", "protocols", "usage", "auth_mode", "context_headers",
+    }:
         raise ValueError("invalid attempt descriptor shape")
+    if value["auth_mode"] != "host_oauth":
+        raise ValueError("invalid Codex authentication mode")
+    if value["context_headers"] != ["session-id", "thread-id", "x-codex-window-id"]:
+        raise ValueError("invalid Codex context headers")
     capabilities = value["capabilities"]
     required_flags = {
         "preserves_affinity_on_failure", "successful_response_is_sse", "changes_request_body",
@@ -202,6 +208,9 @@ def verify_manifest(manifest, version):
         "settings.describe/v1", "settings.validate/v1", "settings.compile/v1",
         "endpoints", "authorize_url", "parse_callback", "parse_identity", "parse_expiration",
         "exchange_plan", "exchange_parse", "refresh_plan", "refresh_parse",
+        "oauth.endpoints/v1", "oauth.authorize_url/v1", "oauth.parse_callback/v1",
+        "oauth.exchange_plan/v1", "oauth.exchange_parse/v1", "oauth.refresh_plan/v1",
+        "oauth.refresh_parse/v1",
         "models_plan", "models_parse", "quota_plan", "quota_parse",
         "quota_reset_plan", "quota_reset_parse",
     }
