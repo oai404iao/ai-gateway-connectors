@@ -1,87 +1,29 @@
-//! Codex provider protocol implementation for the gateway connector ABI.
+//! Codex provider protocol implementation for the gateway child process.
 
 mod attempt;
 mod identity;
 mod observation;
+pub use observation::open as open_observer;
 mod protocol;
 mod request_policy;
 mod settings;
 
-use ai_gateway_connector_sdk::{PluginCallError, PluginManifest, PluginOutput};
+use ai_gateway_connector_sdk::{PluginCallError, PluginOutput};
 use serde_json::Value;
 
-const OAUTH_ALIASES: [(&str, &str); 7] = [
-    ("oauth.endpoints/v1", "endpoints"),
-    ("oauth.authorize_url/v1", "authorize_url"),
-    ("oauth.parse_callback/v1", "parse_callback"),
-    ("oauth.exchange_plan/v1", "exchange_plan"),
-    ("oauth.exchange_parse/v1", "exchange_parse"),
-    ("oauth.refresh_plan/v1", "refresh_plan"),
-    ("oauth.refresh_parse/v1", "refresh_parse"),
-];
-
-pub fn manifest() -> PluginManifest {
-    PluginManifest {
-        id: "codex".into(),
-        version: env!("CARGO_PKG_VERSION").into(),
-        protocol_version: 4,
-        operations: [
-            "responses",
-            "responses-ws",
-            "web_search",
-            "images_generation",
-            "images_edit",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect(),
-        commands: [
-            "settings.describe/v1",
-            "settings.validate/v1",
-            "settings.compile/v1",
-            "attempt.context",
-            "parse_identity",
-            "parse_expiration",
-            "models_plan",
-            "models_parse",
-            "quota_plan",
-            "quota_parse",
-            "quota_reset_plan",
-            "quota_reset_parse",
-            "attempt.body",
-            "attempt.target",
-            "attempt.headers",
-            ai_gateway_connector_sdk::ATTEMPT_DESCRIBE,
-            "attempt.image_edit_plan",
-            "attempt.image_part_plan",
-        ]
-        .into_iter()
-        .chain(
-            OAUTH_ALIASES
-                .into_iter()
-                .flat_map(|(command, legacy)| [command, legacy]),
-        )
-        .map(str::to_owned)
-        .collect(),
-    }
-}
-
-fn dispatch(command: &str, metadata: Value, body: &[u8]) -> Result<PluginOutput, PluginCallError> {
+pub fn dispatch(
+    command: &str,
+    metadata: Value,
+    body: &[u8],
+) -> Result<PluginOutput, PluginCallError> {
     if command.starts_with("settings.") {
         settings::dispatch(command, metadata)
     } else if command.starts_with("attempt.") {
         attempt::dispatch(command, metadata, body)
     } else {
-        let command = OAUTH_ALIASES
-            .iter()
-            .find_map(|&(alias, legacy)| (command == alias).then_some(legacy))
-            .unwrap_or(command);
         protocol::dispatch(command, metadata, body)
     }
 }
-
-ai_gateway_connector_sdk::export_plugin!(manifest, dispatch);
-ai_gateway_connector_sdk::export_observer!(observation::open);
 
 #[cfg(test)]
 mod tests {
@@ -107,72 +49,7 @@ mod tests {
     }
 
     #[test]
-    fn oauth_aliases_share_legacy_commands() {
-        let manifest = manifest();
-        let endpoints = dispatch("oauth.endpoints/v1", json!({}), &[])
-            .unwrap()
-            .metadata["result"]
-            .clone();
-        let tokens = br#"{"id_token":"id","access_token":"access","refresh_token":"refresh"}"#;
-        for (alias, legacy, metadata, body) in [
-            ("oauth.endpoints/v1", "endpoints", json!({}), &[][..]),
-            (
-                "oauth.authorize_url/v1",
-                "authorize_url",
-                configured(json!({
-                    "endpoints":endpoints,"challenge":"challenge","state":"state"
-                })),
-                &[],
-            ),
-            (
-                "oauth.parse_callback/v1",
-                "parse_callback",
-                json!({
-                    "url":"http://localhost:1455/auth/callback?code=code&state=state"
-                }),
-                &[],
-            ),
-            (
-                "oauth.exchange_plan/v1",
-                "exchange_plan",
-                json!({
-                    "endpoints":endpoints,"code":"code","verifier":"verifier"
-                }),
-                &[],
-            ),
-            (
-                "oauth.exchange_parse/v1",
-                "exchange_parse",
-                json!({"status":200}),
-                tokens,
-            ),
-            (
-                "oauth.refresh_plan/v1",
-                "refresh_plan",
-                json!({
-                    "endpoints":endpoints,"refresh_token":"refresh"
-                }),
-                &[],
-            ),
-            (
-                "oauth.refresh_parse/v1",
-                "refresh_parse",
-                json!({"status":200}),
-                tokens,
-            ),
-        ] {
-            assert!(manifest.commands.iter().any(|command| command == alias));
-            assert!(manifest.commands.iter().any(|command| command == legacy));
-            let canonical = dispatch(alias, metadata.clone(), body).unwrap();
-            let original = dispatch(legacy, metadata, body).unwrap();
-            assert!(canonical.metadata.get("result").is_some(), "{alias}");
-            assert_eq!(canonical.metadata, original.metadata);
-            assert_eq!(canonical.body, original.body);
-        }
-    }
-
-    #[test]
-    fn abi_dispatch_owns_privacy_and_never_restores_filtered_fast_metadata() {
+    fn dispatch_owns_privacy_and_never_restores_filtered_fast_metadata() {
         let context = dispatch(
             "attempt.context",
             configured(json!({
@@ -269,7 +146,10 @@ mod tests {
 
     #[test]
     fn maintenance_plans_use_only_compiled_plugin_identity() {
-        let endpoints = dispatch("endpoints", json!({}), &[]).unwrap().metadata["result"].clone();
+        let endpoints = dispatch("oauth.endpoints/v1", json!({}), &[])
+            .unwrap()
+            .metadata["result"]
+            .clone();
         let result = dispatch(
             "models_plan",
             configured(json!({

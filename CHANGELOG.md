@@ -7,7 +7,8 @@ For the current source contract, see [Codex compatibility](docs/codex.md).
 
 ### Changed
 
-- Require command protocol 4 and `attempt.describe/v2`. Codex now classifies Responses events through observer ABI 1. Search and images use the SDK's general observer. All operations remain pass-through.
+- Ship only the Linux `codex-connector` child executable. It owns provider TLS and OAuth transport. The gateway retains credentials, routing and billing.
+- Keep response-observer-v4 behavior in the workspace SDK and replace the shared-library fixture with integration tests.
 
 ## [0.2.3] - 2026-12-03
 

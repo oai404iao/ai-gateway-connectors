@@ -61,7 +61,7 @@ jobs:
         with:
           toolchain: 1.97.1
           components: rustfmt, clippy
-      - name: Verify and package native library
+      - name: Verify and package the Codex executable
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
           EXPECTED_TARGET: ${{ matrix.target }}
@@ -74,8 +74,8 @@ jobs:
         with:
           name: connector-${{ matrix.target }}
           path: |
-            target/release-package/*.tar.gz
-            target/release-package/*.tar.gz.sha256
+            target/release-package/codex-connector-${{ needs.preflight.outputs.version }}-${{ matrix.target }}.tar.gz
+            target/release-package/codex-connector-${{ needs.preflight.outputs.version }}-${{ matrix.target }}.tar.gz.sha256
           if-no-files-found: error
           retention-days: 1
           compression-level: 0

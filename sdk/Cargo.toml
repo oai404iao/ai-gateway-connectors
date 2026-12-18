@@ -1,0 +1,15 @@
+[package]
+name = "ai-gateway-connector-sdk"
+version = "0.2.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "Response observers and settings for the Codex connector"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = "1.8"
+json-skimmer = "1.0"
+
+[lints]
+workspace = true

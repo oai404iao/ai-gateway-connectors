@@ -5,9 +5,7 @@ use crate::{
     request_policy::{self, RequestInterface},
     settings::Settings,
 };
-use ai_gateway_connector_sdk::{
-    ATTEMPT_DESCRIBE, ObservationPlan, PluginCallError, PluginOutput, UsageFormat,
-};
+use ai_gateway_connector_sdk::{PluginCallError, PluginOutput};
 use serde_json::{Map, Value, json};
 
 fn error(code: &str) -> PluginCallError {
@@ -54,15 +52,6 @@ impl RequestInterface {
             }));
         }
         Ok(interface)
-    }
-
-    fn capabilities(self) -> Value {
-        let responses = matches!(self, Self::ResponsesHttp | Self::ResponsesWebSocket);
-        json!({
-            "preserves_affinity_on_failure": responses || self == Self::StandaloneWebSearch,
-            "successful_response_is_sse": responses,
-            "changes_request_body": self != Self::StandaloneWebSearch
-        })
     }
 }
 
@@ -114,35 +103,6 @@ pub fn dispatch(command: &str, m: Value, body: &[u8]) -> Result<PluginOutput, Pl
             output.metadata = json!({"url": url.as_str()});
         }
         "attempt.headers" => output.metadata = headers(&m)?,
-        ATTEMPT_DESCRIBE => {
-            if !body.is_empty() {
-                return Err(error("invalid_request_body"));
-            }
-            let interface = RequestInterface::for_operation(&m)?;
-            let observation = match interface {
-                RequestInterface::ResponsesHttp | RequestInterface::ResponsesWebSocket => {
-                    ObservationPlan::Native {
-                        interface: crate::observation::INTERFACE.into(),
-                    }
-                }
-                RequestInterface::StandaloneWebSearch
-                | RequestInterface::ImagesGeneration
-                | RequestInterface::ImagesEdit => ObservationPlan::General {
-                    format: UsageFormat::OpenAiResponses,
-                },
-            };
-            output.metadata = json!({
-                "capabilities": interface.capabilities(),
-                "protocols":[{"protocol":interface.protocol(),"response":"passthrough"}],
-                "observation":observation,
-                "auth_mode":"host_oauth",
-                "context_headers":["session-id","thread-id","x-codex-window-id"]
-            });
-            if matches!(interface, RequestInterface::ResponsesWebSocket) {
-                output.metadata["websocket_limit_header"] =
-                    json!("x-codex-websocket-max-message-bytes");
-            }
-        }
         "attempt.image_edit_plan" => {
             let mut input = m;
             input["fields"] = serde_json::from_slice(body).map_err(|_| error("invalid_field"))?;
@@ -408,7 +368,6 @@ fn image_edit_plan(m: &Value) -> Result<Value, PluginCallError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde::Deserialize;
 
     const OPERATIONS: [(&str, &str); 5] = [
         ("responses", "sse"),
@@ -417,61 +376,6 @@ mod tests {
         ("images_generation", "non_stream"),
         ("images_edit", "non_stream"),
     ];
-
-    #[test]
-    fn descriptors_select_native_observation_only_for_responses() {
-        for (operation, protocol) in OPERATIONS {
-            let descriptor =
-                dispatch("attempt.describe/v2", json!({"operation":operation}), &[]).unwrap();
-            assert!(descriptor.body.is_empty());
-            let contract =
-                ai_gateway_connector_sdk::AttemptDescriptor::deserialize(&descriptor.metadata)
-                    .unwrap();
-            assert!(contract.validate_for_operation(operation));
-            let responses = matches!(operation, "responses" | "responses-ws");
-            assert_eq!(
-                descriptor.metadata["capabilities"],
-                json!({
-                    "preserves_affinity_on_failure": responses || operation == "web_search",
-                    "successful_response_is_sse": responses,
-                    "changes_request_body": operation != "web_search"
-                })
-            );
-            assert_eq!(
-                descriptor.metadata["protocols"],
-                json!([{"protocol":protocol,"response":"passthrough"}])
-            );
-            assert_eq!(
-                descriptor.metadata["observation"],
-                if responses {
-                    json!({"parser":"native","interface":"codex.responses/v1"})
-                } else {
-                    json!({"parser":"general","format":"open_ai_responses"})
-                }
-            );
-            assert_eq!(descriptor.metadata["auth_mode"], "host_oauth");
-            assert_eq!(
-                descriptor.metadata["context_headers"],
-                json!(["session-id", "thread-id", "x-codex-window-id"])
-            );
-            assert!(
-                serde_json::to_vec(&descriptor.metadata).unwrap().len()
-                    <= ai_gateway_connector_sdk::MAX_METADATA_BYTES
-            );
-        }
-        for operation in ["unknown", "chat_completion", ""] {
-            assert!(dispatch(ATTEMPT_DESCRIBE, json!({"operation":operation}), &[]).is_err());
-        }
-        assert!(dispatch(ATTEMPT_DESCRIBE, json!({}), &[]).is_err());
-        assert!(
-            dispatch(
-                ATTEMPT_DESCRIBE,
-                json!({"operation":"responses"}),
-                b"unexpected",
-            )
-            .is_err()
-        );
-    }
 
     fn header_context(operation: &str, protocol: &str) -> Value {
         let settings = Settings {

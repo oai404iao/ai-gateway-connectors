@@ -38,7 +38,7 @@ jobs:
         with:
           toolchain: 1.97.1
           components: rustfmt, clippy
-      - name: Quality and native package verification
+      - name: Check code and test the executable archive
         shell: bash
         run: |
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require every native quality build
+      - name: Require both Linux architectures
         env:
           RESULT: ${{ needs.quality.result }}
         run: test "$RESULT" = success

@@ -24,7 +24,9 @@ if entry is None:
 datetime.date.fromisoformat(entry[1])
 if len(args) == 2:
     sdk = manifest["workspace"]["dependencies"]["ai-gateway-connector-sdk"]
-    if "path" in sdk or not sdk.get("git") or not re.fullmatch(r"[a-f0-9]{40}", sdk.get("rev", "")):
-        raise SystemExit("release SDK must use a full immutable Git revision, not a local path")
+    if sdk != {"path": "sdk"} or "sdk" not in manifest["workspace"]["members"]:
+        raise SystemExit("release SDK must be part of the connector workspace")
+    if not pathlib.Path("sdk/src/lib.rs").is_file():
+        raise SystemExit("workspace SDK is missing")
 print(f"release version verified: {version}")
 PY
