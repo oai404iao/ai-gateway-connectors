@@ -11,6 +11,7 @@ Use the toolchain in `rust-toolchain.toml` with rustfmt and Clippy, and the SDK 
 | File under `codex/src/` | Responsibility |
 | --- | --- |
 | `lib.rs`, `attempt.rs` | Native manifest, dispatch, operation descriptors, request plans |
+| `observation.rs` | Codex event classification, completion validation and WebSocket metadata |
 | `protocol.rs` | OAuth, models, quota plans and response parsing |
 | `settings.rs`, `identity.rs` | Settings, credential-scoped installation IDs and request context |
 | `request_policy.rs`, `request-allowlists.json` | Provider field and header filtering; privacy substitutions |
@@ -29,7 +30,9 @@ For a native development archive, run `./scripts/verify-release.sh VERSION --dev
 
 ## Local SDK co-development
 
-When iterating on `ai-gateway-connector-sdk` in a sibling `../ai_gateway` checkout, copy [.cargo/config.toml.example](../.cargo/config.toml.example) to `.cargo/config.toml` (gitignored) instead of editing `Cargo.toml` directly. Remove `.cargo/config.toml` before committing `Cargo.lock` or running release packaging.
+When iterating on `ai-gateway-connector-sdk` in a sibling `../ai_gateway` checkout, copy [.cargo/config.toml.example](../.cargo/config.toml.example) to `.cargo/config.toml` (gitignored) instead of editing `Cargo.toml` directly. Run `cargo metadata --format-version 1` to update the local lockfile before `make check`. Development archives built this way identify the SDK as `development-path`.
+
+Before committing `Cargo.lock` or packaging a release, remove `.cargo/config.toml`, pin the reviewed protocol 4 SDK commit in `Cargo.toml`, and regenerate the lockfile. Check that the SDK source in `Cargo.lock` includes that commit.
 
 ## Archive contents
 

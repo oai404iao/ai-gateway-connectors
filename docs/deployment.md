@@ -11,6 +11,8 @@ Install through ai-gateway's plugin management. You need administrator access, a
 
 ## Upgrade or roll back
 
+When moving between command protocols 3 and 4, stop accepting requests and drain active streams before switching the gateway and connector together. Roll back both artifacts together. The following in-process upgrade procedure applies only within a compatible protocol.
+
 Keep the previous artifact and settings, and back up the gateway database and request spool at a consistent point. Install the new package alongside the installed version and explicitly select it. New requests use the new generation; in-flight requests complete on their pinned generation. A WebSocket continuation cannot move to another upstream socket. If context is lost, send a full request. An unfinished OAuth flow may need to restart.
 
 Roll back only when the selected artifact can read the stored settings and state. Changing versions does not clear pending token or financial operations. The gateway retains loaded libraries until process exit. If the load limit is reached, schedule a restart rather than replacing an installed `.so` in place.

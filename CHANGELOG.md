@@ -5,6 +5,10 @@ For the current source contract, see [Codex compatibility](docs/codex.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Require command protocol 4 and `attempt.describe/v2`. Codex now classifies Responses events through observer ABI 1. Search and images use the SDK's general observer. All operations remain pass-through.
+
 ## [0.2.3] - 2026-12-03
 
 ### Changed

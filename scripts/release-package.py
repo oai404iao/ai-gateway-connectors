@@ -46,6 +46,17 @@ class Descriptor(ctypes.Structure):
         ("free_buffer", ctypes.c_void_p),
     ]
 
+
+class ObserverDescriptor(ctypes.Structure):
+    _fields_ = [
+        ("abi_version", ctypes.c_uint32),
+        ("struct_size", ctypes.c_uint32),
+        ("open", ctypes.c_void_p),
+        ("push", ctypes.c_void_p),
+        ("close", ctypes.c_void_p),
+    ]
+
+
 class CallOutput(ctypes.Structure):
     _fields_ = [("metadata", ByteSlice), ("body", ByteSlice)]
 
@@ -123,9 +134,25 @@ def inspect_library(path, version, target):
         raise ValueError("invalid descriptor fields")
     manifest = json.loads(ctypes.string_at(descriptor.manifest.ptr, descriptor.manifest.length))
     verify_manifest(manifest, version)
+    verify_observer(library)
     for operation in manifest["operations"]:
         verify_attempt_descriptor(operation, inspect_attempt_descriptor(descriptor, operation))
     return manifest
+
+
+def verify_observer(library):
+    entry = getattr(library, "ai_gateway_connector_observer_v1", None)
+    if entry is None:
+        raise ValueError("missing Codex observer export")
+    entry.restype = ctypes.POINTER(ObserverDescriptor)
+    pointer = entry()
+    if not pointer:
+        raise ValueError("observer entry returned null")
+    observer = pointer.contents
+    if observer.abi_version != 1 or observer.struct_size != ctypes.sizeof(ObserverDescriptor):
+        raise ValueError("incompatible observer ABI")
+    if not observer.open or not observer.push or not observer.close:
+        raise ValueError("incomplete observer function table")
 
 
 def inspect_attempt_descriptor(descriptor, operation):
@@ -133,7 +160,7 @@ def inspect_attempt_descriptor(descriptor, operation):
         ctypes.c_uint32, ByteSlice, ByteSlice, ByteSlice, ctypes.POINTER(CallOutput),
     )(descriptor.dispatch)
     release = ctypes.CFUNCTYPE(None, ByteSlice)(descriptor.free_buffer)
-    command = ctypes.create_string_buffer(b"attempt.describe/v1")
+    command = ctypes.create_string_buffer(b"attempt.describe/v2")
     encoded = json.dumps({"operation": operation}).encode()
     metadata = ctypes.create_string_buffer(encoded)
     output = CallOutput()
@@ -161,9 +188,12 @@ def inspect_attempt_descriptor(descriptor, operation):
 
 
 def verify_attempt_descriptor(operation, value):
-    if not isinstance(value, dict) or set(value) != {
-        "capabilities", "protocols", "usage", "auth_mode", "context_headers",
-    }:
+    fields = {"capabilities", "protocols", "observation", "auth_mode", "context_headers"}
+    if operation == "responses-ws":
+        fields.add("websocket_limit_header")
+        if not isinstance(value, dict) or value.get("websocket_limit_header") != "x-codex-websocket-max-message-bytes":
+            raise ValueError("invalid upstream message limit header")
+    if not isinstance(value, dict) or set(value) != fields:
         raise ValueError("invalid attempt descriptor shape")
     if value["auth_mode"] != "host_oauth":
         raise ValueError("invalid Codex authentication mode")
@@ -182,8 +212,12 @@ def verify_attempt_descriptor(operation, value):
     protocol = OPERATION_PROTOCOLS.get(operation)
     if not protocol or value["protocols"] != [{"protocol": protocol, "response": "passthrough"}]:
         raise ValueError("invalid Codex transport or response mode")
-    if value["usage"] != {"parser": "general", "format": "open_ai_responses"}:
-        raise ValueError("invalid Codex upstream usage descriptor")
+    observation = (
+        {"parser": "general", "format": "open_ai_responses"} if protocol == "non_stream"
+        else {"parser": "native", "interface": "codex.responses/v1"}
+    )
+    if value["observation"] != observation:
+        raise ValueError("invalid Codex observation descriptor")
     if len(json.dumps(value).encode()) > MAX_METADATA_BYTES:
         raise ValueError("attempt descriptor exceeds metadata limit")
 
@@ -191,8 +225,8 @@ def verify_attempt_descriptor(operation, value):
 def verify_manifest(manifest, version):
     if manifest["id"] != "codex" or manifest["version"] != version:
         raise ValueError("exported plugin identity/version mismatch")
-    if manifest.get("protocol_version") != 3:
-        raise ValueError("Codex requires gateway command protocol version 3")
+    if manifest.get("protocol_version") != 4:
+        raise ValueError("Codex requires gateway command protocol version 4")
     for field in ("operations", "commands"):
         values = manifest[field]
         if not values or len(values) != len(set(values)):
@@ -201,8 +235,10 @@ def verify_manifest(manifest, version):
         raise ValueError("invalid Codex operation set")
     if any(command.startswith("response.") for command in manifest["commands"]):
         raise ValueError("Codex response adaptation is not supported")
+    if {"attempt.describe/v1", "usage.parse/v1"}.intersection(manifest["commands"]):
+        raise ValueError("obsolete response observation command")
     required = {
-        "attempt.context", "attempt.describe/v1",
+        "attempt.context", "attempt.describe/v2",
         "attempt.body", "attempt.target", "attempt.headers",
         "attempt.image_edit_plan", "attempt.image_part_plan",
         "settings.describe/v1", "settings.validate/v1", "settings.compile/v1",
