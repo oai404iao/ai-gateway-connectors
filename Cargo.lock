@@ -21,8 +21,9 @@ dependencies = [
 [[package]]
 name = "ai-gateway-connector-sdk"
 version = "0.2.0"
-source = "git+https://github.com/oai404iao/ai_gateway?rev=87892257453a11be128afa4f5ba863c93e9453f2#87892257453a11be128afa4f5ba863c93e9453f2"
+source = "git+https://github.com/oai404iao/ai_gateway?rev=05d6852be13e039fefb9a8b76c0a3660c7c573ba#05d6852be13e039fefb9a8b76c0a3660c7c573ba"
 dependencies = [
+ "json-skimmer",
  "serde",
  "serde_json",
  "zeroize",
@@ -354,6 +355,12 @@ dependencies = [
  "futures-util",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "json-skimmer"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a17c31d2be00a974a679e9947a02ad81c485b492694f797ce7e174f02bd08ec1"
 
 [[package]]
 name = "libc"

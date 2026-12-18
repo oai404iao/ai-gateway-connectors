@@ -2,7 +2,7 @@
 
 ## Compatibility
 
-The native connector identifies itself as `codex`. Use a gateway with ABI 1 and command protocol 3 that takes operation capabilities from `attempt.describe/v1`. The plugin receives compiled settings in `metadata.settings` and supplies an opaque request context. A matching CPU architecture or ABI alone does not establish command compatibility.
+The native connector identifies itself as `codex`. Use a gateway with ABI 1, command protocol 4 and observer ABI 1. Upgrade the gateway and connector together. Neither `attempt.describe/v1` nor `usage.parse/v1` is available. The plugin receives compiled settings in `metadata.settings` and supplies an opaque request context.
 
 The exported manifest lists supported commands and operations; release packages ship a copy as `manifest.json`. Provider settings use [schema 1](configuration.md). Package metadata and SDK provenance are described in [Development](development.md#archive-contents).
 
@@ -27,9 +27,16 @@ For Responses HTTP and WebSocket, `attempt.headers` strips caller-supplied `x-co
 - Generation and edit accept `output_format=gif` with optional `frame_count` (2–16) and `frame_duration_ms` (20–2000). These are sibling integers, sent as decimal text in multipart; neither is allowed for other formats. `output_format=png` is omitted.
 - Edit image parts need an `image/` content type of at most 128 bytes, or a `.png`, `.jpg`, `.jpeg`, `.webp`, or `.gif` filename if the type is missing. The gateway enforces upload size limits.
 
-### Operation descriptors and usage
+### Operation descriptors and response observation
 
-`attempt.describe/v1` takes an operation and returns its capability flags, supported transport, response mode, and usage descriptor. All Codex operations declare `auth_mode: host_oauth` and select `session-id`, `thread-id`, and `x-codex-window-id` for the request context, subject to gateway header policy. They return provider responses unchanged and declare `{"parser":"general","format":"open_ai_responses"}` for usage. The gateway parses the actual upstream counters.
+`attempt.describe/v2` takes an operation and returns its capabilities, transport, response mode and `observation` descriptor. All five operations declare `auth_mode: host_oauth` and `response: passthrough`. The gateway filters the requested context headers `session-id`, `thread-id` and `x-codex-window-id`.
+
+- Search and images select `{"parser":"general","format":"open_ai_responses"}`. The gateway runs the SDK observer locally.
+- Responses HTTP and WebSocket select `{"parser":"native","interface":"codex.responses/v1"}`. The gateway opens one observer per attempt through `ai_gateway_connector_observer_v1`. The connector extends the SDK's Responses parser without rewriting the response or estimating missing usage.
+
+`response.created` and `response.in_progress` provide early model and tier values, never billable counters. A terminal event may replace those values. `response.completed` and `response.incomplete` with reason `interrupted` require a valid response object for success. An absent or null object is not a terminal. A malformed object fails the stream. Missing usage alone does not make an otherwise valid completion fail.
+
+Other incomplete responses and `response.failed` indicate failure. An `error` event ends the stream for recognized failure codes. WebSocket also recognizes a non-success status, connection-limit errors and missing previous responses. Unknown notifications, `response.cancelled`, `[DONE]` and SSE event names alone do not end the stream. The gateway handles disconnects, retries, interrupt correlation and billing.
 
 ## OAuth, models, and quotas
 

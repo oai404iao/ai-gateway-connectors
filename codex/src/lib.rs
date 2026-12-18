@@ -2,6 +2,7 @@
 
 mod attempt;
 mod identity;
+mod observation;
 mod protocol;
 mod request_policy;
 mod settings;
@@ -23,7 +24,7 @@ pub fn manifest() -> PluginManifest {
     PluginManifest {
         id: "codex".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        protocol_version: 3,
+        protocol_version: 4,
         operations: [
             "responses",
             "responses-ws",
@@ -50,7 +51,7 @@ pub fn manifest() -> PluginManifest {
             "attempt.body",
             "attempt.target",
             "attempt.headers",
-            "attempt.describe/v1",
+            ai_gateway_connector_sdk::ATTEMPT_DESCRIBE,
             "attempt.image_edit_plan",
             "attempt.image_part_plan",
         ]
@@ -80,6 +81,7 @@ fn dispatch(command: &str, metadata: Value, body: &[u8]) -> Result<PluginOutput,
 }
 
 ai_gateway_connector_sdk::export_plugin!(manifest, dispatch);
+ai_gateway_connector_sdk::export_observer!(observation::open);
 
 #[cfg(test)]
 mod tests {

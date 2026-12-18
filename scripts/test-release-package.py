@@ -2,6 +2,7 @@
 """Offline regressions for the official runtime's native ABI floor."""
 
 import copy
+import ctypes
 import importlib.util
 import io
 import json
@@ -12,7 +13,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 SPEC = importlib.util.spec_from_file_location(
@@ -43,12 +44,12 @@ class GlibcBaselineTests(unittest.TestCase):
     def test_command_protocol_rejects_incomplete_gateway_contracts(self):
         version = "1.2.3"
         manifest = {
-            "id": "codex", "version": version, "protocol_version": 3,
+            "id": "codex", "version": version, "protocol_version": 4,
             "operations": list(PACKAGE.OPERATION_PROTOCOLS),
             "commands": [
                 "attempt.context", "settings.describe/v1",
                 "settings.validate/v1", "settings.compile/v1",
-                "attempt.describe/v1",
+                "attempt.describe/v2",
                 "attempt.body", "attempt.target", "attempt.headers",
                 "attempt.image_edit_plan", "attempt.image_part_plan",
                 "endpoints", "authorize_url", "parse_callback", "parse_identity", "parse_expiration",
@@ -61,7 +62,7 @@ class GlibcBaselineTests(unittest.TestCase):
             ],
         }
         PACKAGE.verify_manifest(manifest, version)
-        for protocol in (None, 1, 2, 4):
+        for protocol in (None, 1, 2, 3, 5):
             with self.assertRaises(ValueError):
                 PACKAGE.verify_manifest({**manifest, "protocol_version": protocol}, version)
         for command in manifest["commands"]:
@@ -70,7 +71,7 @@ class GlibcBaselineTests(unittest.TestCase):
                     **manifest,
                     "commands": [value for value in manifest["commands"] if value != command],
                 }, version)
-        for command in ["response.json/v1", "response.event/v1"]:
+        for command in ["response.json/v1", "response.event/v1", "attempt.describe/v1", "usage.parse/v1"]:
             with self.assertRaises(ValueError):
                 PACKAGE.verify_manifest({
                     **manifest, "commands": [*manifest["commands"], command],
@@ -78,7 +79,25 @@ class GlibcBaselineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             PACKAGE.verify_manifest({**manifest, "operations": ["responses"]}, version)
 
-    def test_attempt_descriptor_requires_typed_passthrough_and_actual_upstream_usage(self):
+    def test_observer_export_requires_complete_versioned_table(self):
+        with self.assertRaises(ValueError):
+            PACKAGE.verify_observer(object())
+        library = Mock()
+        entry = library.ai_gateway_connector_observer_v1
+        entry.return_value = None
+        with self.assertRaises(ValueError):
+            PACKAGE.verify_observer(library)
+        valid = [1, ctypes.sizeof(PACKAGE.ObserverDescriptor), 1, 1, 1]
+        entry.return_value = ctypes.pointer(PACKAGE.ObserverDescriptor(*valid))
+        PACKAGE.verify_observer(library)
+        for i in range(len(valid)):
+            invalid = valid.copy()
+            invalid[i] = 0
+            entry.return_value = ctypes.pointer(PACKAGE.ObserverDescriptor(*invalid))
+            with self.subTest(field=i), self.assertRaises(ValueError):
+                PACKAGE.verify_observer(library)
+
+    def test_attempt_descriptor_requires_passthrough_and_operation_observer(self):
         descriptor = {
             "capabilities": {
                 "preserves_affinity_on_failure": True,
@@ -86,21 +105,30 @@ class GlibcBaselineTests(unittest.TestCase):
                 "changes_request_body": True,
             },
             "protocols": [{"protocol": "sse", "response": "passthrough"}],
-            "usage": {"parser": "general", "format": "open_ai_responses"},
+            "observation": {"parser": "native", "interface": "codex.responses/v1"},
             "auth_mode": "host_oauth",
             "context_headers": ["session-id", "thread-id", "x-codex-window-id"],
         }
         for operation, protocol in PACKAGE.OPERATION_PROTOCOLS.items():
             valid = copy.deepcopy(descriptor)
             valid["protocols"][0]["protocol"] = protocol
+            if protocol == "websocket":
+                with self.assertRaises(ValueError):
+                    PACKAGE.verify_attempt_descriptor(operation, valid)
+                valid["websocket_limit_header"] = "x-codex-websocket-max-message-bytes"
+            if protocol == "non_stream":
+                with self.assertRaises(ValueError):
+                    PACKAGE.verify_attempt_descriptor(operation, valid)
+                valid["observation"] = {"parser": "general", "format": "open_ai_responses"}
             PACKAGE.verify_attempt_descriptor(operation, valid)
         invalid_values = [
             {**descriptor, "extra": 1},
             {**descriptor, "auth_mode": "channel_standard"},
             {**descriptor, "context_headers": []},
-            {**descriptor, "usage": None},
-            {**descriptor, "usage": {"parser": "plugin", "format": "open_ai_responses"}},
-            {**descriptor, "usage": {"parser": "general", "format": "open_ai_images"}},
+            {**descriptor, "usage": {"parser": "general", "format": "open_ai_responses"}},
+            {**descriptor, "observation": None},
+            {**descriptor, "observation": {"parser": "native", "interface": "wrong"}},
+            {**descriptor, "observation": {"parser": "general", "format": "open_ai_responses"}},
             {**descriptor, "protocols": [{"protocol": "non_stream", "response": "passthrough"}]},
             {**descriptor, "protocols": [{"protocol": "sse", "response": "sse"}]},
             {**descriptor, "protocols": descriptor["protocols"] * 2},
