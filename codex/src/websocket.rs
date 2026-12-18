@@ -31,10 +31,11 @@ pub async fn run(mut req: Request, r: &mut ReadHalf<'_>, w: &mut WriteHalf<'_>) 
     );
     let (mut upstream, limit) = timeout(req.header, dial)
         .await
-        .map_err(|_| "handshake_timeout")?
+        .map_err(|_| "connect_failed")?
         .map_err(|e| match e {
-            dialer::UpstreamWebSocketError::Http { status: 401 | 403 } => "unauthorized",
-            _ => "handshake_failed",
+            dialer::UpstreamWebSocketError::Http { status: 401 | 403 } => "ws_unauthorized",
+            dialer::UpstreamWebSocketError::Http { .. } => "ws_handshake_rejected",
+            _ => "connect_failed",
         })?;
     let mut previous = None;
     let mut pending = HashSet::<String>::new();
@@ -129,7 +130,7 @@ pub async fn run(mut req: Request, r: &mut ReadHalf<'_>, w: &mut WriteHalf<'_>) 
                             terminal = true;
                         }
                     }
-                    json(w, OBSERVATION, facts).await?;
+                    observation(w, facts).await?;
                 }
                 for chunk in text.as_bytes().chunks(MAX_DATA) {
                     send(w, DATA, chunk).await?;

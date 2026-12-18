@@ -43,7 +43,11 @@ Each frame starts with a big-endian u32 counting the kind byte and payload. The 
 
 Optional `metadata.connect_ms`, `header_ms` and `idle_ms` set positive millisecond budgets up to 24 hours. Defaults are 10, 120 and 120 seconds. Set `metadata.compression` to `zstd` for Responses HTTP request compression after adaptation.
 
+Set `metadata.capture_diagnostics` to `true` to include raw usage and terminal frames in observations. The default is `false`. If a serialized observation exceeds 256 KiB, the child omits these two optional fields and keeps the terminal state and metering facts.
+
 Send decoded JSON up to 32 MiB, or raw multipart for `images_edit` with the original Content-Type and boundary. The child caps multipart at 512 MiB, spools it, and encodes one to five images in chunks. The parent enforces its own lower configured limits. The child decodes gzip, deflate, Brotli and zstd responses before observation.
+
+For `responses-ws`, `phase=connect` with `code=connect_failed` means the upstream connection failed before the first create was sent. An HTTP rejection returns `ws_handshake_rejected` or `ws_unauthorized` instead. Do not retry these rejections or a failure after `Head`. Older binaries may report an uncertain outcome instead of distinguishing these cases.
 
 For `responses-ws`, submit each create with a new Begin and keep the same authorized identity, target and handshake headers. Only the immediately preceding response on this socket can be resumed. The child forwards late interrupt acknowledgements on that socket and rejects ambiguous IDs. To resume across client connections, the gateway must retain the original authorized socket.
 

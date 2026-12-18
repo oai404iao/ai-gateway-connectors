@@ -1,3 +1,4 @@
+use ai_gateway_connector_sdk::Observation;
 use serde::Serialize;
 use std::{io, time::Duration};
 use tokio::{
@@ -59,4 +60,41 @@ pub async fn json(
     value: &impl Serialize,
 ) -> Result<()> {
     send(w, kind, &serde_json::to_vec(value).map_err(|_| INVALID)?).await
+}
+
+fn encode_observation(value: &Observation) -> Result<Vec<u8>> {
+    let payload = serde_json::to_vec(value).map_err(|_| INVALID)?;
+    if payload.len() <= MAX_CONTROL {
+        return Ok(payload);
+    }
+    // Optional diagnostics must not displace the terminal or metering facts.
+    let mut required = value.clone();
+    required.terminal_frame = None;
+    required.raw_usage = None;
+    serde_json::to_vec(&required).map_err(|_| INVALID)
+}
+
+pub async fn observation(w: &mut (impl AsyncWrite + Unpin), value: &Observation) -> Result<()> {
+    send(w, OBSERVATION, &encode_observation(value)?).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escaped_diagnostics_cannot_displace_terminal_facts() {
+        let facts = Observation {
+            terminal_frame: Some("\u{0001}".repeat(65536)),
+            model: Some("observed".into()),
+            terminal: Some(ai_gateway_connector_sdk::TerminalOutcome::Completed),
+            ..Observation::default()
+        };
+        let data = encode_observation(&facts).unwrap();
+        assert!(data.len() <= MAX_CONTROL);
+        let decoded: Observation = serde_json::from_slice(&data).unwrap();
+        assert_eq!(decoded.model, facts.model);
+        assert_eq!(decoded.terminal, facts.terminal);
+        assert!(decoded.terminal_frame.is_none());
+    }
 }

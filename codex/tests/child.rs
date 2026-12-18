@@ -81,7 +81,10 @@ fn expect(s: &mut UnixStream, k: u8) -> Vec<u8> {
     b
 }
 fn begin(s: &mut UnixStream, base: &str, op: &str, body: Value) {
-    let m = json!({"request_id":"22222222-2222-4222-8222-222222222222","attempt":1,"operation":op,"base_url":base,"access_token":"mock-token","metadata":{"credential_id":"11111111-1111-4111-8111-111111111111"},"headers":[["x-forbidden","private"],["session-id","session"]]});
+    begin_capture(s, base, op, body, false);
+}
+fn begin_capture(s: &mut UnixStream, base: &str, op: &str, body: Value, capture: bool) {
+    let m = json!({"request_id":"22222222-2222-4222-8222-222222222222","attempt":1,"operation":op,"base_url":base,"access_token":"mock-token","metadata":{"capture_diagnostics":capture,"credential_id":"11111111-1111-4111-8111-111111111111"},"headers":[["x-forbidden","private"],["session-id","session"]]});
     send(s, 3, m.to_string().as_bytes());
     send(s, 4, body.to_string().as_bytes());
     send(s, 5, &[])
@@ -160,13 +163,14 @@ fn response_stream_is_observed_before_forwarding_and_upstream_is_reused() {
             write!(conn,"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{DATA}",DATA.len()).unwrap();
         }
     });
-    for _ in 0..2 {
+    for capture in [false, true] {
         let mut s = child.connect();
-        begin(
+        begin_capture(
             &mut s,
             &base,
             "responses",
             json!({"model":"m","stream":true,"store":true}),
+            capture,
         );
         expect(&mut s, 6);
         let mut data = Vec::new();
@@ -178,6 +182,8 @@ fn response_stream_is_observed_before_forwarding_and_upstream_is_reused() {
                     let v: Value = serde_json::from_slice(&b).unwrap();
                     if v["terminal"] == "completed" {
                         assert_eq!(v["usage"]["input_tokens"], 7);
+                        assert_eq!(v["terminal_frame"].is_string(), capture);
+                        assert_eq!(v["raw_usage"].is_object(), capture);
                         terminal = true
                     }
                 }
@@ -195,6 +201,37 @@ fn response_stream_is_observed_before_forwarding_and_upstream_is_reused() {
     }
     server.join().unwrap();
 }
+#[test]
+fn websocket_distinguishes_connection_failure_from_http_rejection() {
+    let child = Process::start();
+    let (l, base) = listener();
+    let server = thread::spawn(move || {
+        let (mut c, _) = l.accept().unwrap();
+        c.set_read_timeout(Some(WAIT)).unwrap();
+        for line in BufReader::new(&c).lines() {
+            if line.unwrap().is_empty() {
+                break;
+            }
+        }
+        c.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")
+            .unwrap();
+    });
+    let attempt = |code| {
+        let mut s = child.connect();
+        begin(
+            &mut s,
+            &base,
+            "responses-ws",
+            json!({"type":"response.create","model":"m"}),
+        );
+        let err: Value = serde_json::from_slice(&expect(&mut s, 10)).unwrap();
+        assert_eq!(err, json!({"phase":"connect","code":code}));
+    };
+    attempt("ws_handshake_rejected");
+    server.join().unwrap();
+    attempt("connect_failed");
+}
+
 #[test]
 fn websocket_two_creates_use_one_upgrade() {
     let child = Process::start();

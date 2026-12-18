@@ -41,6 +41,7 @@ pub struct Request {
     pub header: Duration,
     pub idle: Duration,
     pub zstd: bool,
+    capture_diagnostics: bool,
 }
 
 impl Begin {
@@ -62,6 +63,10 @@ impl Begin {
         let connect = duration("connect_ms", crate::CONNECT)?;
         let header = duration("header_ms", crate::IDLE)?;
         let idle = duration("idle_ms", crate::IDLE)?;
+        let capture_diagnostics = match meta.get("capture_diagnostics") {
+            None => false,
+            Some(value) => value.as_bool().ok_or(INVALID)?,
+        };
         let zstd = self.operation == "responses" && meta["compression"] == "zstd";
         let credential = meta["credential_id"]
             .as_str()
@@ -192,6 +197,7 @@ impl Begin {
             header,
             idle,
             zstd,
+            capture_diagnostics,
         })
     }
 }
@@ -207,7 +213,7 @@ impl Request {
             interface: "codex.responses/v1".into(),
             wire,
             status,
-            capture_diagnostics: false,
+            capture_diagnostics: self.capture_diagnostics,
         };
         if matches!(self.operation.as_str(), "responses" | "responses-ws") {
             open_observer(start).ok_or("observer_unavailable")

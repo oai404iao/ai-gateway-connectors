@@ -96,12 +96,20 @@ async fn http(mut request: Request, clients: &Clients, w: &mut WriteHalf<'_>) ->
             .headers
             .insert("content-encoding", http::HeaderValue::from_static("zstd"));
     }
+    let accept_encoding = if request.headers.contains_key(http::header::RANGE) {
+        "identity"
+    } else {
+        UPSTREAM_ACCEPT_ENCODING
+    };
+    request.headers.insert(
+        http::header::ACCEPT_ENCODING,
+        http::HeaderValue::from_static(accept_encoding),
+    );
     let response = timeout(
         request.header,
         client
             .post(request.target.clone())
             .headers(std::mem::take(&mut request.headers))
-            .header("accept-encoding", UPSTREAM_ACCEPT_ENCODING)
             .body(
                 request
                     .image
@@ -165,13 +173,13 @@ async fn http(mut request: Request, clients: &Clients, w: &mut WriteHalf<'_>) ->
         let chunk = chunk.map_err(|_| "upstream_body")?;
         for data in chunk.chunks(MAX_DATA) {
             if let Some(facts) = observer.push(ObservationInput::Bytes(data)) {
-                json(w, OBSERVATION, facts).await?;
+                observation(w, facts).await?;
             }
             send(w, DATA, data).await?;
         }
     }
     if let Some(facts) = observer.push(ObservationInput::Eof) {
-        json(w, OBSERVATION, facts).await?;
+        observation(w, facts).await?;
     }
     send(w, END, &[]).await
 }
@@ -232,7 +240,7 @@ async fn handle(mut stream: UnixStream, clients: Arc<Clients>) {
             | "invalid_credential" | "invalid_headers" | "invalid_version" | "invalid_settings"
             | "invalid_target" | "invalid_proxy" | "invalid_multipart" | "spool_unavailable"
             | "upload_timeout" => "prepare",
-            "connect_failed" => "connect",
+            "connect_failed" | "ws_handshake_rejected" | "ws_unauthorized" => "connect",
             _ => "uncertain",
         };
         let _ = json(&mut w, ERROR, &json!({"phase":phase,"code":code})).await;
