@@ -1,5 +1,5 @@
 [workspace]
-members = ["codex"]
+members = ["codex", "sdk"]
 resolver = "3"
 
 [workspace.package]
@@ -9,7 +9,7 @@ license = "AGPL-3.0-only"
 rust-version = "1.97.1"
 
 [workspace.dependencies]
-ai-gateway-connector-sdk = { git = "https://github.com/oai404iao/ai_gateway", rev = "05d6852be13e039fefb9a8b76c0a3660c7c573ba" }
+ai-gateway-connector-sdk = { path = "sdk" }
 base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
 http = "1"

@@ -1,4 +1,4 @@
-.PHONY: help check-docs check-fast check verify-dev
+.PHONY: help check-docs check-fast check verify-child
 
 VERSION := $(shell python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
 
@@ -7,7 +7,7 @@ help:
 	@echo "  make check-docs  - Validate Markdown structure and docs/index.md links"
 	@echo "  make check-fast  - Run docs, fmt, clippy (-D warnings), and shell syntax checks"
 	@echo "  make check       - Run check-fast plus workspace tests and packaging unit tests"
-	@echo "  make verify-dev  - Run full native development package verification (VERSION=$(VERSION))"
+	@echo "  make verify-child - Build and test the standalone Linux child archive"
 
 check-docs:
 	python3 scripts/check-docs.py
@@ -22,5 +22,5 @@ check: check-fast
 	cargo test --locked --workspace
 	python3 scripts/test-release-package.py
 
-verify-dev:
-	./scripts/verify-release.sh "$(VERSION)" --development
+verify-child:
+	./scripts/package-release.sh "$(VERSION)" --development

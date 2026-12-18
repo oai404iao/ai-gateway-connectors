@@ -7,7 +7,7 @@ use serde_json::Value;
 
 pub(crate) const INTERFACE: &str = "codex.responses/v1";
 
-pub(crate) fn open(start: ObserverStart) -> Option<Box<dyn ResponseObserver>> {
+pub fn open(start: ObserverStart) -> Option<Box<dyn ResponseObserver>> {
     if start.interface != INTERFACE
         || !matches!(
             (start.operation.as_str(), start.wire),

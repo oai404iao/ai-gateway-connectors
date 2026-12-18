@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 /.cargo/config.toml
 
+/fixtures/observer-v4/target/

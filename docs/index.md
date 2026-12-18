@@ -2,7 +2,8 @@
 
 | Task | Guide |
 | --- | --- |
-| Install, enable or switch a native artifact | [Deployment](deployment.md) |
+| Build and test the Go gateway child | [Child protocol](child.md) |
+| Install or switch the executable | [Deployment](deployment.md) |
 | Set the provider identity and synthetic Git workspace | [Configuration](configuration.md) |
 | Check supported operations, OAuth and usage | [Codex protocol](codex.md) |
 | Bind accounts, routes and gateway API keys | [Gateway setup](https://github.com/oai404iao/ai_gateway/blob/main/docs/user/codex.md) |

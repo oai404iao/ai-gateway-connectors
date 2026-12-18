@@ -3,97 +3,15 @@
 mod projection;
 
 use ai_gateway_connector_sdk::{
-    ATTEMPT_DESCRIBE, AttemptCapabilities, AttemptDescriptor, CanonicalUsage, ConnectorProtocol,
-    InterruptControl, Observation, ObservationInput, ObservationPlan, ObservationWire,
-    ObserverStart, PluginCallError, PluginManifest, PluginOutput, ProtocolCapability,
-    ResponseErrorDetails, ResponseMode, ResponseObserver, TerminalOutcome, WebSocketEvent,
-    export_observer, export_plugin, normalize_observed_service_tier,
+    CanonicalUsage, InterruptControl, Observation, ObservationInput, ObservationWire,
+    ObserverStart, ResponseErrorDetails, ResponseObserver, TerminalOutcome, WebSocketEvent,
+    normalize_observed_service_tier,
 };
 use projection::Projection;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const INTERFACE: &str = "fixture.seal/v1";
 const OPERATIONS: [&str; 3] = ["chat_completion", "responses", "responses-ws"];
-
-fn manifest() -> PluginManifest {
-    PluginManifest {
-        id: "observer-v4".into(),
-        protocol_version: 4,
-        version: env!("CARGO_PKG_VERSION").into(),
-        operations: OPERATIONS.map(String::from).into(),
-        commands: [
-            ATTEMPT_DESCRIBE,
-            "attempt.body",
-            "attempt.headers",
-            "attempt.target",
-        ]
-        .map(String::from)
-        .into(),
-    }
-}
-
-fn dispatch(command: &str, metadata: Value, body: &[u8]) -> Result<PluginOutput, PluginCallError> {
-    let invalid = || PluginCallError::new("invalid_request", "Invalid fixture request");
-    let op = metadata["operation"]
-        .as_str()
-        .filter(|op| OPERATIONS.contains(op))
-        .ok_or_else(invalid)?;
-    let mut output = PluginOutput {
-        metadata: json!({}),
-        body: Vec::new(),
-    };
-    match command {
-        ATTEMPT_DESCRIBE => {
-            let protocols: &[ConnectorProtocol] = if op == "responses-ws" {
-                &[ConnectorProtocol::Websocket]
-            } else {
-                &[ConnectorProtocol::NonStream, ConnectorProtocol::Sse]
-            };
-            output.metadata = json!(AttemptDescriptor {
-                capabilities: AttemptCapabilities {
-                    preserves_affinity_on_failure: false,
-                    successful_response_is_sse: false,
-                    changes_request_body: false,
-                    allows_automatic_retry: true,
-                },
-                protocols: protocols
-                    .iter()
-                    .map(|&protocol| ProtocolCapability {
-                        protocol,
-                        response: ResponseMode::Passthrough,
-                    })
-                    .collect(),
-                observation: ObservationPlan::Native {
-                    interface: INTERFACE.into()
-                },
-                auth_mode: Default::default(),
-                websocket_limit_header: None,
-                context_headers: vec![],
-            });
-        }
-        "attempt.body" => output.body = body.to_vec(),
-        "attempt.headers" => output.metadata = json!({"set":{}, "remove":[]}),
-        "attempt.target" => {
-            let base = metadata["base_url"]
-                .as_str()
-                .ok_or_else(invalid)?
-                .trim_end_matches('/');
-            let path = if op == "chat_completion" {
-                "/v1/chat/completions"
-            } else {
-                "/v1/responses"
-            };
-            let mut url = format!("{base}{path}");
-            if let Some(query) = metadata["query"].as_str() {
-                url.push('?');
-                url.push_str(query);
-            }
-            output.metadata = json!({"url":url});
-        }
-        _ => return Err(invalid()),
-    }
-    Ok(output)
-}
 
 fn observer(start: ObserverStart) -> Option<Box<dyn ResponseObserver>> {
     if start.interface != INTERFACE || !OPERATIONS.contains(&start.operation.as_str()) {
@@ -107,9 +25,6 @@ fn observer(start: ObserverStart) -> Option<Box<dyn ResponseObserver>> {
         ticks: None,
     }))
 }
-
-export_plugin!(manifest, dispatch);
-export_observer!(observer);
 
 struct SealObserver {
     wire: ObservationWire,

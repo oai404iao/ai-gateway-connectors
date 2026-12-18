@@ -619,8 +619,10 @@ fn process(
         })
     };
     match command {
-        "endpoints" => return output(encode(CodexEndpoints::default())?),
-        "parse_callback" => return output(encode(parse_callback_url(field(&metadata, "url")?)?)?),
+        "oauth.endpoints/v1" => return output(encode(CodexEndpoints::default())?),
+        "oauth.parse_callback/v1" => {
+            return output(encode(parse_callback_url(field(&metadata, "url")?)?)?);
+        }
         "parse_identity" => return output(encode(parse_identity(field(&metadata, "token")?)?)?),
         "parse_expiration" => {
             return output(encode(parse_jwt_expiration(field(&metadata, "token")?)?)?);
@@ -645,7 +647,7 @@ fn process(
     }
     let endpoints: CodexEndpoints = serde_json::from_value(metadata["endpoints"].clone())
         .map_err(|_| CodexConnectorError::InvalidEndpoint)?;
-    if command == "authorize_url" {
+    if command == "oauth.authorize_url/v1" {
         let settings = Settings::from_metadata(&metadata)
             .map_err(|_| CodexConnectorError::InvalidCredential)?;
         return output(encode(build_authorize_url(
@@ -1029,7 +1031,10 @@ mod tests {
     }
     #[test]
     fn dispatch_uses_separate_plan_and_parse_operations() {
-        let endpoints = dispatch("endpoints", json!({}), &[]).unwrap().metadata["result"].clone();
+        let endpoints = dispatch("oauth.endpoints/v1", json!({}), &[])
+            .unwrap()
+            .metadata["result"]
+            .clone();
         assert_eq!(endpoints, encode(CodexEndpoints::default()).unwrap());
         let plan = dispatch(
             "exchange_plan",
